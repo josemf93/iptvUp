@@ -99,8 +99,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.iptvup.app.cast.CastCodecs
 import com.iptvup.app.core.ui.components.TvIconButton
 import com.iptvup.app.cast.CastButton
 import com.iptvup.app.core.ui.components.TvIconButton
@@ -166,6 +168,8 @@ fun PlayerScreen(
     var topBarPx by remember { mutableFloatStateOf(0f) }
     var bottomBarPx by remember { mutableFloatStateOf(0f) }
     var castActive by remember { mutableStateOf(false) }
+    var castCodecNote by remember { mutableStateOf<String?>(null) }
+    var lastTracksLabel by remember { mutableStateOf("") }
     var consumeBackUp by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val pipMode by PipState.isInPip.collectAsStateWithLifecycle()
@@ -236,6 +240,19 @@ fun PlayerScreen(
                 } else {
                     playerError = error.message ?: "No se pudo reproducir el canal"
                 }
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                val info = CastCodecs.inspect(tracks) ?: return
+                val label = info.label
+                if (label == lastTracksLabel) return
+                lastTracksLabel = label
+                val warnings = info.warnings
+                castCodecNote = warnings.takeIf { it.isNotEmpty() }?.joinToString(" + ")
+                val detail = if (warnings.isEmpty()) "" else {
+                    " (Chromecast no admite: ${warnings.joinToString()})"
+                }
+                DiagLog.log("Códecs: $label$detail")
             }
         }
         player.addListener(listener)
@@ -349,7 +366,13 @@ fun PlayerScreen(
 
     LaunchedEffect(channel?.streamUrl, castController) {
         val current = channel ?: return@LaunchedEffect
+        lastTracksLabel = ""
+        castCodecNote = null
         castController?.load(current.streamUrl, current.name)
+    }
+
+    LaunchedEffect(castCodecNote, castController) {
+        castController?.setCodecNote(castCodecNote)
     }
 
     DisposableEffect(activity) {
@@ -747,7 +770,9 @@ fun PlayerScreen(
                                 maxLines = 1
                             )
                         }
-                        if (!isTv && castController != null) {
+                        if (!isTv && castController != null &&
+                            channel?.streamUrl?.let(ExternalStreams::isExternal) != true
+                        ) {
                             CastButton(
                                 modifier = Modifier
                                     .size(44.dp)
