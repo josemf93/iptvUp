@@ -1,8 +1,8 @@
 {
-  "versionCode": 25,
-  "versionName": "0.9.10",
-  "apkUrl": "https://github.com/josemf93/iptvUp/releases/download/v0.9.10/IPTVUp-v0.9.10.apk",
-  "sha256": "dd0083e14132577729cc089efee732fe970a425138dd3c8a6033112635cc89ed",
+  "versionCode": 26,
+  "versionName": "0.9.11",
+  "apkUrl": "https://github.com/josemf93/iptvUp/releases/download/v0.9.11/IPTVUp-v0.9.11.apk",
+  "sha256": "24eff52bf0c7cc26b90661206c447654a170c7c0f52b74b9e918fed128b2086f",
   "minSupportedVersionCode": 1,
-  "notes": "Reconexión automática: si el canal se corta, vuelve solo con un aviso y un spinner (sin pulsar Reintentar). La descarga de la guía se puede cancelar con el icono X. Los canales Ace Stream y magnet se abren con el selector de apps del sistema. Deportes: todos los partidos de fútbol (LaLiga, Copa, Supercopa y Champions completa) con el canal de TV en España. En TV, Atrás cierra la guía del canal."
+  "notes": "Chromecast: si el canal es un master HLS, se envía a la TV la mejor variante H.264/AAC (evita HEVC y AC-3, que muchos receptores no decodifican). Si la TV no puede con el canal, el aviso indica el códec. El botón de emitir se oculta en canales Ace Stream/magnet."
 }
