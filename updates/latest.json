@@ -1,8 +1,8 @@
 {
-  "versionCode": 24,
-  "versionName": "0.9.9",
-  "apkUrl": "https://github.com/josemf93/iptvUp/releases/download/v0.9.9/IPTVUp-v0.9.9.apk",
-  "sha256": "dc7584bb26f968f3d911fdfac42c7ab16d561f59a0f2a5d8548927d141fd62fc",
+  "versionCode": 25,
+  "versionName": "0.9.10",
+  "apkUrl": "https://github.com/josemf93/iptvUp/releases/download/v0.9.10/IPTVUp-v0.9.10.apk",
+  "sha256": "dd0083e14132577729cc089efee732fe970a425138dd3c8a6033112635cc89ed",
   "minSupportedVersionCode": 1,
-  "notes": "Android TV: al volver de Home el reproductor y la vista previa se recrean, así que los canales ya no se quedan en negro sin forzar el cierre. Botón abajo durante la reproducción: abre la guía directamente."
+  "notes": "Reconexión automática: si el canal se corta, vuelve solo con un aviso y un spinner (sin pulsar Reintentar). La descarga de la guía se puede cancelar con el icono X. Los canales Ace Stream y magnet se abren con el selector de apps del sistema. Deportes: todos los partidos de fútbol (LaLiga, Copa, Supercopa y Champions completa) con el canal de TV en España. En TV, Atrás cierra la guía del canal."
 }
