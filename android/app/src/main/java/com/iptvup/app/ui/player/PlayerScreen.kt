@@ -112,7 +112,6 @@ import com.iptvup.app.core.ui.util.isTelevision
 import com.iptvup.app.core.ui.components.TvIconButton
 import com.iptvup.app.core.ui.theme.Accent
 import com.iptvup.app.core.ui.components.TvIconButton
-import com.iptvup.app.core.ui.theme.Danger
 import com.iptvup.app.core.ui.components.TvIconButton
 import com.iptvup.app.core.ui.theme.Primary
 import com.iptvup.app.core.ui.components.TvIconButton
@@ -167,6 +166,7 @@ fun PlayerScreen(
     var topBarPx by remember { mutableFloatStateOf(0f) }
     var bottomBarPx by remember { mutableFloatStateOf(0f) }
     var castActive by remember { mutableStateOf(false) }
+    var consumeBackUp by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val pipMode by PipState.isInPip.collectAsStateWithLifecycle()
     val focusRequester = remember { FocusRequester() }
@@ -209,21 +209,29 @@ fun PlayerScreen(
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
-                if (playing) userPaused = false
+                if (playing) {
+                    userPaused = false
+                    playerError = null
+                }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 buffering = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_READY) {
                     autoRetries = 0
+                    playerError = null
+                    showConnecting = false
+                    connectionCountdown = 0
                     DiagLog.log("Reproduciendo")
                 }
             }
 
             override fun onPlayerError(error: PlaybackException) {
                 DiagLog.log("Error ${error.errorCodeName}: ${error.message} (reintentos $autoRetries)")
-                if (autoRetries < STREAM_MAX_AUTO_RETRIES) {
+                if (!userPaused && !inBackground) {
+                    // Se reintenta solo, mostrando un aviso con spinner. No se pide confirmación.
                     autoRetries++
+                    playerError = null
                     reconnectTick++
                 } else {
                     playerError = error.message ?: "No se pudo reproducir el canal"
@@ -260,10 +268,12 @@ fun PlayerScreen(
 
     LaunchedEffect(reconnectTick) {
         if (reconnectTick == 0) return@LaunchedEffect
-        delay(1_000L * autoRetries)
-        if (inBackground) return@LaunchedEffect
-        DiagLog.log("Reconexión $autoRetries/$STREAM_MAX_AUTO_RETRIES")
-        if (autoRetries >= STREAM_HARD_RESET_AFTER) {
+        // Espera creciente, con tope, para no saturar el servidor ni la TV.
+        delay(1_000L * autoRetries.coerceAtMost(8))
+        if (inBackground || userPaused) return@LaunchedEffect
+        DiagLog.log("Reconexión $autoRetries")
+        controlsVisible = false
+        if (autoRetries >= STREAM_HARD_RESET_AFTER && autoRetries % 4 == 0) {
             DiagLog.log("Reconexión completa: nuevo reproductor y conexiones nuevas")
             playerEpoch++
         } else {
@@ -275,9 +285,7 @@ fun PlayerScreen(
     LaunchedEffect(buffering, channel?.id) {
         if (!buffering || userPaused || inBackground) return@LaunchedEffect
         delay(STALL_RECONNECT_MS)
-        if (buffering && !userPaused && !inBackground && playerError == null &&
-            autoRetries < STREAM_MAX_AUTO_RETRIES
-        ) {
+        if (buffering && !userPaused && !inBackground && playerError == null) {
             autoRetries++
             reconnectTick++
         }
@@ -408,8 +416,20 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(controlsVisible, isPlaying, interactionTick, epgExpanded) {
-        if (controlsVisible && isPlaying && !epgExpanded) {
+    LaunchedEffect(
+        controlsVisible,
+        isPlaying,
+        buffering,
+        showConnecting,
+        autoRetries,
+        interactionTick,
+        epgExpanded
+    ) {
+        // También se ocultan al cargar o reconectar: así no queda el botón de pausa enfocado
+        // pidiendo que se pulse OK.
+        if (controlsVisible && !epgExpanded &&
+            (isPlaying || buffering || showConnecting || autoRetries > 0)
+        ) {
             delay(4_000L)
             controlsVisible = false
         }
@@ -454,6 +474,7 @@ fun PlayerScreen(
         }
 
         showConnecting = true
+        controlsVisible = false
         if (canFallback) {
             for (remaining in 5 downTo 1) {
                 connectionCountdown = remaining
@@ -467,13 +488,11 @@ fun PlayerScreen(
             connectionCountdown = 0
             showConnecting = false
             if (!viewModel.fallbackToNext()) {
-                playerError = playerError ?: "No se pudo reproducir el canal"
+                playerError = "No se pudo reproducir el canal"
             }
         } else {
+            // Sin canal alternativo: se sigue reintentando en segundo plano con el aviso y el spinner.
             delay(5_000L)
-            if (!isPlaying && !userPaused && !inBackground) {
-                playerError = playerError ?: "No se pudo reproducir el canal"
-            }
             showConnecting = false
         }
     }
@@ -502,7 +521,21 @@ fun PlayerScreen(
             .background(Color.Black)
             .onPreviewKeyEvent { event ->
                 if (event.key == Key.Back) {
-                    false
+                    if (event.type == KeyEventType.KeyDown) {
+                        if (epgExpanded) {
+                            // Atrás cierra la guía del canal sin tener que buscar la X.
+                            epgExpanded = false
+                            consumeBackUp = true
+                            true
+                        } else {
+                            false
+                        }
+                    } else if (consumeBackUp) {
+                        consumeBackUp = false
+                        true
+                    } else {
+                        false
+                    }
                 } else if (event.type == KeyEventType.KeyDown) {
                     val isLeft = event.key == Key.DirectionLeft
                     val isRight = event.key == Key.DirectionRight
@@ -798,9 +831,7 @@ fun PlayerScreen(
                 )
             }
 
-            if (autoRetries > 0 && playerError == null && !showConnecting &&
-                !pipMode && !inBackground
-            ) {
+            if (autoRetries > 0 && !showConnecting && !pipMode && !inBackground && !userPaused) {
                 Row(
                     modifier = Modifier
                         .align(Alignment.Center)
@@ -816,55 +847,14 @@ fun PlayerScreen(
                     )
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        text = "Reconectando…",
+                        text = if (playerError != null) {
+                            "Sin conexión. Reintentando…"
+                        } else {
+                            "Reconectando…"
+                        },
                         color = Color.White,
                         style = MaterialTheme.typography.bodyMedium
                     )
-                }
-            }
-
-            playerError?.let { message ->
-                if (!showConnecting && (!canFallback || userPaused)) {
-                    Card(
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .padding(24.dp),
-                        colors = CardDefaults.cardColors(containerColor = SurfaceDark)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(20.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = "No se pudo reproducir",
-                                color = TextPrimary,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = message,
-                                color = Danger,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Spacer(Modifier.height(14.dp))
-                            Button(
-                                onClick = {
-                                    playerError = null
-                                    userPaused = false
-                                    showConnecting = false
-                                    connectionCountdown = 0
-                                    autoRetries = 0
-                                    player.prepare()
-                                    player.playWhenReady = true
-                                    controlsVisible = true
-                                    interactionTick++
-                                }
-                            ) {
-                                Text("Reintentar")
-                            }
-                        }
-                    }
                 }
             }
 

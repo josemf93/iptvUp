@@ -49,6 +49,22 @@ class PlaylistRepository @Inject constructor(
     private val settings: SettingsStore
 ) {
 
+    @Volatile
+    private var cancelRequested = false
+
+    @Volatile
+    private var activeDownload: okhttp3.Call? = null
+
+    /** Cancela la descarga/lectura en curso. La comprobación es cooperativa entre lotes. */
+    fun cancelSyncWork() {
+        cancelRequested = true
+        activeDownload?.cancel()
+    }
+
+    private fun checkCancelled() {
+        if (cancelRequested) throw CancellationException("Sincronización cancelada")
+    }
+
     /**
      * Actualiza canales. La EPG solo se descarga si [epgDue] es true
      * (una vez al día o si nunca se ha descargado).
@@ -59,7 +75,9 @@ class PlaylistRepository @Inject constructor(
         epgDue: Boolean,
         onStatus: (String) -> Unit = {}
     ): Result<Unit> = withContext(Dispatchers.IO) {
+        cancelRequested = false
         try {
+            checkCancelled()
             DiagLog.log("Sincronizando '${profile.name}' (${profile.kind.wire})")
             onStatus("Actualizando todos los canales...")
             val discoveredEpg = when (profile.kind) {
@@ -89,7 +107,9 @@ class PlaylistRepository @Inject constructor(
         credentials: ProfileCredentials,
         onStatus: (String) -> Unit = {}
     ): Result<Unit> = withContext(Dispatchers.IO) {
+        cancelRequested = false
         try {
+            checkCancelled()
             syncEpgFor(profile, credentials, null, onStatus)
             onStatus("EPG actualizada")
             Result.success(Unit)
@@ -107,6 +127,7 @@ class PlaylistRepository @Inject constructor(
         discoveredEpg: String?,
         onStatus: (String) -> Unit
     ) {
+        checkCancelled()
         val epgUrl = profile.epgUrl?.takeIf { it.isNotBlank() }
             ?: credentials.epgUrl?.takeIf { it.isNotBlank() }
             ?: discoveredEpg?.takeIf { it.isNotBlank() }
@@ -152,6 +173,7 @@ class PlaylistRepository @Inject constructor(
         credentials: ProfileCredentials,
         onStatus: (String) -> Unit
     ): String? {
+        checkCancelled()
         val url = credentials.m3uUrl?.takeIf { it.isNotBlank() }
             ?: error("Falta la URL de la lista M3U")
         onStatus("Descargando lista M3U...")
@@ -172,6 +194,7 @@ class PlaylistRepository @Inject constructor(
             var epgUrl: String? = null
             maybeGzip(file.inputStream()).bufferedReader().use { reader ->
                 val result = m3uParser.parse(reader) { parsed ->
+                    checkCancelled()
                     if (ChannelQuality.isJunkChannel(parsed.name)) return@parse
                     batch += withFallbackEpg(parsed.toEntity(profile.id), fallback)
                     count++
@@ -205,6 +228,7 @@ class PlaylistRepository @Inject constructor(
         file: File,
         onStatus: (String) -> Unit
     ): String? {
+        checkCancelled()
         onStatus("Leyendo lista W3U...")
         val text = maybeGzip(file.inputStream()).bufferedReader().use { it.readText() }
         val fallback = fallbackMap(profile.id)
@@ -217,6 +241,7 @@ class PlaylistRepository @Inject constructor(
             fetchText = ::fetchUrlText,
             onStatus = onStatus,
             onChannel = { parsed ->
+                checkCancelled()
                 batch += withFallbackEpg(parsed.toEntity(profile.id), fallback)
                 count++
                 if (batch.size >= 500) {
@@ -291,6 +316,7 @@ class PlaylistRepository @Inject constructor(
             onStatus("Los canales visibles no tienen id de EPG")
             return
         }
+        checkCancelled()
         onStatus("Descargando EPG...")
         val now = System.currentTimeMillis()
         val from = now - 6 * 60 * 60 * 1000L
@@ -302,6 +328,7 @@ class PlaylistRepository @Inject constructor(
             val batch = ArrayList<EpgProgramEntity>(500)
             maybeGzip(file.inputStream()).use { input ->
                 xmltvParser.parse(input, from, to, epgIds) { program ->
+                    checkCancelled()
                     batch += program.toEntity(profile.id)
                     count++
                     if (batch.size >= 500) {
@@ -323,6 +350,7 @@ class PlaylistRepository @Inject constructor(
         profile: IptvProfile,
         onStatus: (String) -> Unit
     ) {
+        checkCancelled()
         val now = System.currentTimeMillis()
         val from = now - 6 * 60 * 60 * 1000L
         val to = now + 7 * 24 * 60 * 60 * 1000L
@@ -347,6 +375,7 @@ class PlaylistRepository @Inject constructor(
             val batch = ArrayList<EpgProgramEntity>(500)
             maybeGzip(file.inputStream()).use { input ->
                 xmltvParser.parse(input, from, to, wantedIds) { program ->
+                    checkCancelled()
                     val prefixed = program.copy(epgChannelId = FALLBACK_PREFIX + program.epgChannelId)
                     batch += prefixed.toEntity(profile.id)
                     if (batch.size >= 500) {
@@ -365,27 +394,43 @@ class PlaylistRepository @Inject constructor(
     }
 
     private fun downloadToCache(url: String, prefix: String): File {
+        checkCancelled()
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", "IPTVUp/1.0")
             .build()
-        okHttp.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                error("HTTP ${response.code} al descargar la lista")
-            }
-            val body = response.body ?: error("Respuesta vacía")
-            val file = File.createTempFile(prefix, ".tmp", context.cacheDir)
-            try {
-                body.byteStream().use { input ->
-                    FileOutputStream(file).use { output ->
-                        input.copyTo(output)
-                    }
+        val call = okHttp.newCall(request)
+        activeDownload = call
+        try {
+            call.execute().use { response ->
+                if (!response.isSuccessful) {
+                    error("HTTP ${response.code} al descargar la lista")
                 }
-            } catch (exception: Exception) {
-                file.delete()
-                throw exception
+                val body = response.body ?: error("Respuesta vacía")
+                val file = File.createTempFile(prefix, ".tmp", context.cacheDir)
+                try {
+                    body.byteStream().use { input ->
+                        FileOutputStream(file).use { output ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                checkCancelled()
+                                val read = input.read(buffer)
+                                if (read < 0) break
+                                output.write(buffer, 0, read)
+                            }
+                        }
+                    }
+                } catch (exception: Exception) {
+                    file.delete()
+                    throw exception
+                }
+                return file
             }
-            return file
+        } catch (exception: Exception) {
+            if (cancelRequested) throw CancellationException("Sincronización cancelada")
+            throw exception
+        } finally {
+            if (activeDownload === call) activeDownload = null
         }
     }
 

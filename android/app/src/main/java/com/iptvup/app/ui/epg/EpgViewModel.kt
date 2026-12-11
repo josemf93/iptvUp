@@ -79,6 +79,14 @@ class EpgViewModel @Inject constructor(
             initialValue = false
         )
 
+    val syncingEpg: StateFlow<Boolean> = syncManager.state
+        .map { it is SyncState.Running && it.profileId == profileId && it.epgOnly }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = false
+        )
+
     val status: StateFlow<String> = syncManager.state
         .map {
             (it as? SyncState.Running)
@@ -236,6 +244,10 @@ class EpgViewModel @Inject constructor(
 
     fun refreshEpg() {
         syncManager.refreshEpg(profileId)
+    }
+
+    fun cancelSync() {
+        syncManager.cancel(profileId)
     }
 
     fun dismissError() {

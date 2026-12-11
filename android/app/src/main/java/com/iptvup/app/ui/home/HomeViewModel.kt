@@ -3,9 +3,7 @@ package com.iptvup.app.ui.home
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.iptvup.app.data.local.ChannelDao
 import com.iptvup.app.data.repository.RecentRepository
-import com.iptvup.app.data.sports.BroadcasterMatcher
 import com.iptvup.app.data.sports.SportsEventMatch
 import com.iptvup.app.data.sports.SportsRepository
 import com.iptvup.app.data.sync.SyncManager
@@ -25,7 +23,6 @@ class HomeViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     recentRepository: RecentRepository,
     private val sportsRepository: SportsRepository,
-    private val channelDao: ChannelDao,
     private val syncManager: SyncManager
 ) : ViewModel() {
 
@@ -39,6 +36,14 @@ class HomeViewModel @Inject constructor(
 
     val syncing = syncManager.state
         .map { it is SyncState.Running && it.profileId == profileId }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = false
+        )
+
+    val syncingEpg = syncManager.state
+        .map { it is SyncState.Running && it.profileId == profileId && it.epgOnly }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -66,14 +71,13 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             _sportsLoading.value = true
             try {
-                val visible = channelDao.getVisible(profileId)
-                _sportsEvents.value = sportsRepository.eventsForToday()
+                val events = sportsRepository.eventsForToday().sortedBy { it.startMs }
+                // Todos los partidos de fútbol; el resto de deportes no deben desplazarlos.
+                val football = events.filter { it.sport == "Fútbol" }
+                val others = events.filter { it.sport != "Fútbol" }.take(MAX_OTHER_EVENTS)
+                _sportsEvents.value = (football + others)
                     .sortedBy { it.startMs }
-                    .mapNotNull { event ->
-                        val channels = BroadcasterMatcher.matchingChannels(event.broadcasters, visible)
-                        if (channels.isEmpty()) null else SportsEventMatch(event, channels)
-                    }
-                    .take(MAX_EVENTS)
+                    .map { event -> SportsEventMatch(event, event.broadcasters) }
             } catch (_: Exception) {
                 _sportsEvents.value = emptyList()
             } finally {
@@ -86,7 +90,11 @@ class HomeViewModel @Inject constructor(
         syncManager.sync(profileId)
     }
 
+    fun cancelSync() {
+        syncManager.cancel(profileId)
+    }
+
     private companion object {
-        const val MAX_EVENTS = 20
+        const val MAX_OTHER_EVENTS = 20
     }
 }

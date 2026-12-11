@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
@@ -130,6 +131,7 @@ fun LiveTvLayout(
     val focusedChannel by viewModel.focusedChannel.collectAsStateWithLifecycle()
     val focusedPrograms by viewModel.focusedPrograms.collectAsStateWithLifecycle()
     val syncing by viewModel.syncing.collectAsStateWithLifecycle()
+    val syncingEpg by viewModel.syncingEpg.collectAsStateWithLifecycle()
     val status by viewModel.status.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
     val ready by viewModel.ready.collectAsStateWithLifecycle()
@@ -247,6 +249,15 @@ fun LiveTvLayout(
                         color = Primary,
                         strokeWidth = 2.dp
                     )
+                    if (syncingEpg) {
+                        TvIconButton(onClick = viewModel::cancelSync) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Cancelar descarga de EPG",
+                                tint = TextSecondary
+                            )
+                        }
+                    }
                 } else {
                     TvIconButton(onClick = { confirmRefresh = true }) {
                         Icon(

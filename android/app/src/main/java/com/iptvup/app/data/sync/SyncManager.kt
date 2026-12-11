@@ -30,7 +30,11 @@ private const val EPG_MAX_AGE_MS = 24 * 60 * 60 * 1000L
 
 sealed interface SyncState {
     data object Idle : SyncState
-    data class Running(val profileId: String, val status: String) : SyncState
+    data class Running(
+        val profileId: String,
+        val status: String,
+        val epgOnly: Boolean = false
+    ) : SyncState
     data class Success(val profileId: String, val syncedAt: Long) : SyncState
     data class Error(val profileId: String, val message: String) : SyncState
 }
@@ -90,12 +94,12 @@ class SyncManager @Inject constructor(
                 return@launch
             }
 
-            _state.value = SyncState.Running(profileId, "Preparando...")
+            _state.value = SyncState.Running(profileId, "Preparando...", epgOnlyNow)
             try {
                 hiddenRepository.listen(profileId)
                 val credentials = profileRepository.getCredentials(profile)
                 val onStatus: (String) -> Unit = { status ->
-                    _state.value = SyncState.Running(profileId, status)
+                    _state.value = SyncState.Running(profileId, status, epgOnlyNow)
                 }
                 val result = if (epgOnlyNow) {
                     playlistRepository.refreshEpg(profile, credentials, onStatus)
@@ -120,6 +124,19 @@ class SyncManager @Inject constructor(
                 )
             }
         }
+    }
+
+    /** Cancela una descarga de EPG en curso desde el icono de la interfaz. */
+    fun cancel(profileId: String) {
+        val running = _state.value as? SyncState.Running ?: return
+        if (!running.epgOnly || running.profileId != profileId) return
+        if (activeProfileId != null && activeProfileId != profileId) return
+        playlistRepository.cancelSyncWork()
+        job?.cancel()
+        job = null
+        activeProfileId = null
+        _state.value = SyncState.Idle
+        DiagLog.log("Sincronización cancelada por el usuario")
     }
 
     fun refreshTicks(profileId: String): Flow<Long> = merge(

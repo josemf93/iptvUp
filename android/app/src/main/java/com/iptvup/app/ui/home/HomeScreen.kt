@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SportsBasketball
@@ -84,6 +85,7 @@ fun HomeScreen(
     val sportsEvents by viewModel.sportsEvents.collectAsStateWithLifecycle()
     val sportsLoading by viewModel.sportsLoading.collectAsStateWithLifecycle()
     val syncing by viewModel.syncing.collectAsStateWithLifecycle()
+    val syncingEpg by viewModel.syncingEpg.collectAsStateWithLifecycle()
     var confirmRefresh by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -121,6 +123,16 @@ fun HomeScreen(
                     color = Primary,
                     strokeWidth = 2.dp
                 )
+                if (syncingEpg) {
+                    Spacer(Modifier.width(6.dp))
+                    TvIconButton(onClick = viewModel::cancelSync) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Cancelar descarga de EPG",
+                            tint = TextSecondary
+                        )
+                    }
+                }
             } else {
                 TvIconButton(onClick = { confirmRefresh = true }) {
                     Icon(
@@ -135,8 +147,7 @@ fun HomeScreen(
         Spacer(Modifier.height(12.dp))
         SportsCard(
             events = sportsEvents,
-            loading = sportsLoading,
-            onPlay = onPlay
+            loading = sportsLoading
         )
 
         if (recent.isNotEmpty()) {
@@ -188,8 +199,7 @@ fun HomeScreen(
 @Composable
 private fun SportsCard(
     events: List<SportsEventMatch>,
-    loading: Boolean,
-    onPlay: (String) -> Unit
+    loading: Boolean
 ) {
     val isTv = isTelevision()
     Box(
@@ -259,13 +269,13 @@ private fun SportsCard(
                 }
 
                 sportEvents.isEmpty() -> Text(
-                    text = "No hay partidos de ${selectedSport.lowercase()} hoy en tus canales.",
+                    text = "No hay partidos de ${selectedSport.lowercase()} hoy.",
                     color = Color.White.copy(alpha = 0.75f),
                     style = MaterialTheme.typography.bodySmall
                 )
 
                 else -> key(selectedSport) {
-                    SportsCarousel(events = sportEvents, isTv = isTv, onPlay = onPlay)
+                    SportsCarousel(events = sportEvents, isTv = isTv)
                 }
             }
         }
@@ -339,8 +349,7 @@ private fun SportTagChip(
 @Composable
 private fun SportsCarousel(
     events: List<SportsEventMatch>,
-    isTv: Boolean,
-    onPlay: (String) -> Unit
+    isTv: Boolean
 ) {
     val pagerState = rememberPagerState(pageCount = { events.size })
     val scope = rememberCoroutineScope()
@@ -365,7 +374,7 @@ private fun SportsCarousel(
                 state = pagerState,
                 modifier = Modifier.weight(1f)
             ) { page ->
-                SportsEventPage(match = events[page], onPlay = onPlay)
+                SportsEventPage(match = events[page])
             }
             if (isTv) {
                 TvIconButton(
@@ -406,13 +415,12 @@ private fun SportsCarousel(
 }
 
 @Composable
-private fun SportsEventPage(match: SportsEventMatch, onPlay: (String) -> Unit) {
+private fun SportsEventPage(match: SportsEventMatch) {
     val event = match.event
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .clickable { onPlay(match.channels.first().id) }
             .padding(horizontal = 6.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -454,7 +462,8 @@ private fun SportsEventPage(match: SportsEventMatch, onPlay: (String) -> Unit) {
             )
             Spacer(Modifier.width(6.dp))
             Text(
-                text = match.channels.joinToString(" · ") { it.name },
+                text = match.broadcasters.joinToString(" · ")
+                    .ifBlank { "Canal por confirmar" },
                 color = Primary,
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.SemiBold,

@@ -12,11 +12,12 @@ import com.iptvup.app.core.diag.DiagLog
  */
 object ExternalStreams {
 
-    private val SCHEMES = setOf("acestream", "sop", "magnet")
+    private val SCHEMES = setOf("acestream", "aceserver", "ace", "sop", "magnet")
 
     fun isExternal(url: String): Boolean {
         val value = url.trim()
-        val scheme = value.substringBefore("://", "").lowercase()
+        // magnet:?xt=... no lleva "://", así que se toma el esquema hasta los dos puntos.
+        val scheme = value.substringBefore("://").substringBefore(":").lowercase()
         return scheme in SCHEMES || value.contains("/ace/getstream", ignoreCase = true)
     }
 

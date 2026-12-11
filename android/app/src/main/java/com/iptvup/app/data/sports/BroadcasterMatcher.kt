@@ -4,10 +4,10 @@ import com.iptvup.app.data.epg.SpanishEpgMatcher
 import com.iptvup.app.data.identity.ChannelQuality
 import com.iptvup.app.data.local.ChannelEntity
 
-/** Partido con los canales de tu lista (de grupos visibles) que lo emiten. */
+/** Partido con los canales de TV que lo emiten (no depende de la lista del usuario). */
 data class SportsEventMatch(
     val event: SportsEventRaw,
-    val channels: List<ChannelEntity>
+    val broadcasters: List<String>
 )
 
 object BroadcasterMatcher {

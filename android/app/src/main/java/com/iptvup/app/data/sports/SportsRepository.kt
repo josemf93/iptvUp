@@ -152,7 +152,7 @@ class SportsRepository @Inject constructor(
             awayLogo = awayLogo,
             startMs = start,
             status = state,
-            broadcasters = broadcastersOf(competition)
+            broadcasters = displayBroadcasters(competitionName, broadcastersOf(competition))
         )
     }
 
@@ -198,6 +198,26 @@ class SportsRepository @Inject constructor(
             }
         if (players.size < 2) return null
         return Sides(players[0].first, players[0].second, players[1].first, players[1].second)
+    }
+
+    /**
+     * ESPN da los derechos de EE. UU. Para España se resuelve el canal por competición
+     * (LaLiga se reparte entre DAZN y Movistar; la Champions va en Movistar Liga de Campeones).
+     */
+    private fun displayBroadcasters(competition: String, apiNames: List<String>): List<String> {
+        val spanish = when {
+            competition.contains("Champions", ignoreCase = true) ->
+                listOf("Movistar Liga de Campeones")
+            competition.contains("LaLiga", ignoreCase = true) ||
+                competition.contains("La Liga", ignoreCase = true) ->
+                listOf("DAZN LaLiga", "Movistar LaLiga")
+            competition.contains("Copa del Rey", ignoreCase = true) ->
+                listOf("Movistar Plus+", "Telecinco")
+            competition.contains("Supercopa", ignoreCase = true) ->
+                listOf("Movistar Plus+")
+            else -> emptyList()
+        }
+        return spanish.ifEmpty { apiNames }
     }
 
     private fun broadcastersOf(competition: JSONObject): List<String> {
@@ -259,9 +279,8 @@ class SportsRepository @Inject constructor(
             SportsSource("soccer/esp.1", "Fútbol", "LaLiga"),
             SportsSource("soccer/esp.copa_del_rey", "Fútbol", "Copa del Rey"),
             SportsSource("soccer/esp.supercopa", "Fútbol", "Supercopa"),
-            SportsSource("soccer/uefa.champions", "Fútbol", "Champions League", spanishOnly = true),
-            SportsSource("soccer/uefa.europa", "Fútbol", "Europa League", spanishOnly = true),
-            SportsSource("soccer/uefa.europa.conf", "Fútbol", "Conference League", spanishOnly = true),
+            // Todos los partidos de la Champions, no solo los de equipos españoles.
+            SportsSource("soccer/uefa.champions", "Fútbol", "Champions League"),
             SportsSource("basketball/nba", "Baloncesto", "NBA"),
             SportsSource("tennis/atp", "Tenis", "ATP", individual = true),
             SportsSource("tennis/wta", "Tenis", "WTA", individual = true)
